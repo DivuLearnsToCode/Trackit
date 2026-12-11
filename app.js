@@ -47,16 +47,41 @@ function render() {
   bars('week', w.map(a => a.reduce((s, n) => s + n, 0) / (a.length || 1)), ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']);
 }
 
-$('enable').onclick = async () => {
-  try {
-    if (typeof DeviceMotionEvent === 'undefined') throw 0;
-    if (DeviceMotionEvent.requestPermission && await DeviceMotionEvent.requestPermission() !== 'granted') throw 0;
-    addEventListener('devicemotion', Pedometer(onSteps, () => +cfg.sens));
-    $('enable').hidden = true; $('status').textContent = 'Counting. Keep the screen on.'; wake();
-  } catch { $('status').textContent = 'Motion access unavailable. Open over HTTPS on a phone and allow motion sensors.' }
-};
 const wake = () => navigator.wakeLock?.request('screen').catch(() => {});
-document.addEventListener('visibilitychange', () => document.hidden ? save() : wake());
+let counting = false, askingMotionPermission = false;
+async function startCounting(fromGesture = false) {
+  if (counting || askingMotionPermission) return;
+  if (typeof DeviceMotionEvent === 'undefined') {
+    $('status').textContent = 'Motion sensors are unavailable in this browser. Open Stride over HTTPS on a phone.';
+    return;
+  }
+  if (DeviceMotionEvent.requestPermission && !fromGesture) {
+    $('status').textContent = 'Tap anywhere once to allow motion access and start counting. Keep this page open with your screen on.';
+    return;
+  }
+  askingMotionPermission = true;
+  try {
+    if (DeviceMotionEvent.requestPermission && await DeviceMotionEvent.requestPermission() !== 'granted') {
+      $('status').textContent = 'Motion access was not allowed. Enable it in your browser settings, then tap the page to retry.';
+      return;
+    }
+    addEventListener('devicemotion', Pedometer(onSteps, () => +cfg.sens));
+    counting = true;
+    $('status').textContent = 'Counting steps. Keep Stride open with your screen on.';
+    wake();
+  } catch {
+    $('status').textContent = 'Motion access unavailable. Open Stride over HTTPS on a phone and allow motion sensors.';
+  } finally {
+    askingMotionPermission = false;
+  }
+}
+if (typeof DeviceMotionEvent !== 'undefined' && DeviceMotionEvent.requestPermission) {
+  $('status').textContent = 'Tap anywhere once to allow motion access and start counting. Keep this page open with your screen on.';
+  document.addEventListener('pointerdown', () => startCounting(true));
+} else {
+  startCounting();
+}
+document.addEventListener('visibilitychange', () => document.hidden ? save() : (wake(), counting || startCounting()));
 
 // Activity recording
 const dist = (a, b) => L.latLng(a[0], a[1]).distanceTo([b[0], b[1]]);
@@ -89,7 +114,7 @@ function tick() {
 $('go').onclick = () => {
   if (!act) {
     if (!window.L || !navigator.geolocation) return $('gps').textContent = 'Map or GPS unavailable. Check your connection.';
-    if ($('enable').hidden === false) $('enable').click();
+    if (!counting && typeof DeviceMotionEvent !== 'undefined' && !DeviceMotionEvent.requestPermission) startCounting();
     act = { type: $('type').value, date: Date.now(), dist: 0, moving: 0, elapsed: 0, gain: 0, max: 0, steps: 0, pts: [], splits: [], laps: [], mark: [0, 0], seg: 0, lastMove: 0 };
     line.setLatLngs([]); wake();
     act.watch = navigator.geolocation.watchPosition(fix, e => $('gps').textContent = e.message, { enableHighAccuracy: true, maximumAge: 0 });
