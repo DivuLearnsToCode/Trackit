@@ -1,0 +1,13 @@
+{
+  "appId": "com.stride.activity",
+  "appName": "Stride",
+  "webDir": "www",
+  "android": {
+    "useLegacyBridge": true
+  },
+  "plugins": {
+    "BackgroundGeolocation": {
+      "locationLogSqlite": true
+    }
+  }
+}

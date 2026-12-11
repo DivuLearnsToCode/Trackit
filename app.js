@@ -1,6 +1,10 @@
+import { Capacitor } from '@capacitor/core';
+import { BackgroundGeolocation } from '@capgo/background-geolocation';
+import { CapacitorPedometer } from '@capgo/capacitor-pedometer';
+
 const $ = id => document.getElementById(id);
 const load = (k, d) => { try { return JSON.parse(localStorage[k]) } catch { return d } };
-const save = () => { try { localStorage.cfg = JSON.stringify(cfg); localStorage.days = JSON.stringify(days); localStorage.acts = JSON.stringify(acts); if (appReady) hasLocalData = true } catch { $('status').textContent = 'Storage is full. Delete old activities.' } };
+const save = () => { try { localStorage.cfg = JSON.stringify(cfg); localStorage.days = JSON.stringify(days); localStorage.acts = JSON.stringify(acts); if (act) { const active = { ...act }; delete active.watch; delete active.timer; localStorage.setItem('stride.activeActivity', JSON.stringify(active)) } else localStorage.removeItem('stride.activeActivity'); if (appReady) hasLocalData = true } catch { $('status').textContent = 'Storage is full. Delete old activities.' } };
 const DEFAULT_CFG = { height: 170, weight: 65, goal: 8000, sens: 1.2 };
 const localDataExists = ['cfg', 'days', 'acts'].some(k => localStorage.getItem(k) != null);
 let hasLocalData = localDataExists;
@@ -18,7 +22,10 @@ const cards = (id, list) => $(id).innerHTML = list.map(([v, l]) => `<div><b>${v}
 const bars = (id, v, lab) => { const max = Math.max(...v, 1), w = 320 / v.length;
   $(id).innerHTML = '<svg viewBox="0 0 320 100">' + v.map((n, i) => `<rect x="${i * w + 1}" y="${85 - n / max * 80}" width="${w - 2}" height="${n / max * 80}"><title>${n | 0}</title></rect><text x="${i * w + 1}" y="97">${lab[i]}</text>`).join('') + `<text x="0" y="8">${max | 0}</text></svg>` };
 
-let act = null, map, line, routeHalo, positionMarker, routeSegments = [];
+let act = load('stride.activeActivity', null), map, line, routeHalo, positionMarker, routeSegments = [];
+let nativeLocationStarted = false;
+let nativePedometerListener = null, nativePedometerStarting = false, nativeLastStepCount = 0, nativePedometerStartedAt = 0;
+const nativeApp = Capacitor.isNativePlatform();
 function onSteps(n, gap) {
   if (act?.type === 'Ride') return;
   const d = day(), spm = gap ? 60000 / gap : 100, h = cfg.height / 100;
@@ -55,6 +62,60 @@ function render() {
   bars('week', w.map(a => a.reduce((s, n) => s + n, 0) / (a.length || 1)), ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']);
 }
 
+async function syncNativeStepHistory() {
+  if (!nativeApp || Capacitor.getPlatform() !== 'ios') return;
+  const start = new Date(); start.setHours(0, 0, 0, 0);
+  try {
+    const end = Date.now();
+    const measurement = await CapacitorPedometer.getMeasurement({ start: start.getTime(), end });
+    const d = day();
+    if (Number(measurement.numberOfSteps) > Number(d.steps || 0)) {
+      d.steps = Number(measurement.numberOfSteps);
+      save(); render();
+    }
+    if (nativePedometerStartedAt) {
+      const session = await CapacitorPedometer.getMeasurement({ start: nativePedometerStartedAt, end });
+      nativeLastStepCount = Number(session.numberOfSteps || 0);
+    }
+  } catch { /* Motion history may be unavailable until the user grants permission. */ }
+}
+async function syncNativeActivitySteps() {
+  if (!nativeApp || Capacitor.getPlatform() !== 'ios' || !act) return;
+  try {
+    const measurement = await CapacitorPedometer.getMeasurement({ start: act.date, end: Date.now() });
+    act.steps = Math.max(Number(act.steps || 0), Number(measurement.numberOfSteps || 0));
+    save(); tick();
+  } catch { /* The activity step count is kept from live sensor updates if history is unavailable. */ }
+}
+async function startNativePedometer() {
+  if (!nativeApp || nativePedometerListener || nativePedometerStarting) return;
+  nativePedometerStarting = true;
+  let listener;
+  try {
+    let permission = await CapacitorPedometer.checkPermissions();
+    if (permission.activityRecognition !== 'granted') permission = await CapacitorPedometer.requestPermissions();
+    if (permission.activityRecognition !== 'granted') {
+      $('status').textContent = 'Allow Motion & Fitness access in device settings to count steps.';
+      return;
+    }
+    await syncNativeStepHistory();
+    nativePedometerStartedAt = Date.now();
+    listener = await CapacitorPedometer.addListener('measurement', measurement => {
+      const total = Number(measurement.numberOfSteps || 0);
+      const delta = total >= nativeLastStepCount ? total - nativeLastStepCount : total;
+      nativeLastStepCount = total;
+      if (delta > 0) { onSteps(delta); save(); render() }
+    });
+    await CapacitorPedometer.startMeasurementUpdates();
+    nativePedometerListener = listener;
+    $('status').textContent = 'Native step tracking is on. Daily totals catch up when Stride returns to the foreground.';
+  } catch (error) {
+    await listener?.remove().catch(() => {});
+    $('status').textContent = `Step sensor unavailable: ${error.message}`;
+  } finally {
+    nativePedometerStarting = false;
+  }
+}
 const wake = () => navigator.wakeLock?.request('screen').catch(() => {});
 let counting = false, askingMotionPermission = false;
 async function startCounting(fromGesture = false) {
@@ -88,10 +149,84 @@ if (typeof DeviceMotionEvent !== 'undefined' && DeviceMotionEvent.requestPermiss
   $('status').textContent = 'Tap anywhere once to allow motion access and start counting. Keep this page open with your screen on.';
   document.addEventListener('touchend', () => { if (appReady && !counting) startCounting(true) }, { passive: true });
 }
-document.addEventListener('visibilitychange', () => document.hidden ? (appReady && save()) : (appReady && (wake(), counting || startCounting())));
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) { if (appReady) save(); return }
+  if (!appReady) return;
+  wake(); if (!counting && !nativeApp) startCounting();
+  if (nativeApp) {
+    startNativePedometer(); syncNativeStepHistory();
+    syncNativeActivitySteps();
+    if (act && !act.paused) resumeActivityTracking().catch(error => { $('gps').textContent = `Background GPS could not resume: ${error.message}` });
+  }
+});
 
 // Activity recording
 const dist = (a, b) => L.latLng(a[0], a[1]).distanceTo([b[0], b[1]]);
+async function drainNativeLocationLog() {
+  if (!nativeApp || !act) return;
+  let afterId = Number(act.logCursor || 0), lastId = afterId;
+  while (true) {
+    const { entries = [] } = await BackgroundGeolocation.getLocationLog({ afterId, limit: 1000 });
+    if (!entries.length) break;
+    for (const entry of entries) {
+      lastId = Number(entry.id || lastId);
+      const time = Number(entry.time || 0);
+      if (time >= act.date && time > (act.lastPointTime || 0)) {
+        fix({ coords: entry, timestamp: time || Date.now() });
+        act.lastPointTime = time;
+      }
+    }
+    afterId = lastId;
+    if (entries.length < 1000) break;
+  }
+  if (lastId > Number(act.logCursor || 0)) {
+    act.logCursor = lastId;
+    await BackgroundGeolocation.clearLocationLog({ upToId: lastId });
+    save();
+  }
+}
+async function resumeActivityTracking() {
+  if (!act || act.paused) return;
+  if (nativeApp) {
+    await drainNativeLocationLog();
+    if (nativeLocationStarted) return;
+    $('gps').textContent = 'Starting native background GPS…';
+    await BackgroundGeolocation.start({
+      backgroundTitle: 'Stride is recording',
+      backgroundMessage: 'Your activity is being recorded. Tap to return to Stride.',
+      requestPermissions: true,
+      stale: false,
+      distanceFilter: 2,
+      minIntervalMs: 1000,
+      locationLog: true,
+      locationLogSqlite: true
+    }, (location, error) => {
+      if (error) { $('gps').textContent = error.message || 'Location permission is needed to record.'; return }
+      if (!location || !act || act.paused) return;
+      const timestamp = Number(location.time || Date.now());
+      if (timestamp <= Number(act.lastPointTime || 0)) return;
+      fix({ coords: location, timestamp });
+      act.lastPointTime = timestamp;
+      save();
+      tick();
+    });
+    nativeLocationStarted = true;
+    $('gps').textContent = 'Background GPS is active. You can lock the screen or switch apps.';
+    return;
+  }
+  if (!act.watch && navigator.geolocation) {
+    act.watch = navigator.geolocation.watchPosition(fix, e => $('gps').textContent = e.message, { enableHighAccuracy: true, maximumAge: 0 });
+  }
+}
+async function stopActivityTracking() {
+  if (nativeApp) {
+    await BackgroundGeolocation.stop();
+    nativeLocationStarted = false;
+  } else if (act?.watch != null) {
+    navigator.geolocation.clearWatch(act.watch);
+    act.watch = null;
+  }
+}
 function initMap() {
   if (!window.L) return;
   if (!map) {
@@ -112,15 +247,30 @@ function initMap() {
     );
   }
   map.invalidateSize();
+  if (act?.pts?.length && line && !routeSegments.length) {
+    const bySegment = new Map();
+    for (const point of act.pts) {
+      const segment = point[6] || 0;
+      if (!bySegment.has(segment)) bySegment.set(segment, []);
+      bySegment.get(segment).push(point.slice(0, 2));
+    }
+    routeSegments = [...bySegment.values()];
+    routeHalo.setLatLngs(routeSegments); line.setLatLngs(routeSegments);
+    const latest = act.pts.at(-1);
+    positionMarker = L.circleMarker(latest.slice(0, 2), { radius: 7, color: '#ffffff', weight: 3, fillColor: '#236b4c', fillOpacity: 1 }).addTo(map);
+    map.fitBounds(line.getBounds(), { padding: [28, 28], maxZoom: 16 });
+  }
 }
 function fix({ coords: c, timestamp: t }) {
   $('gps').textContent = `GPS accuracy ${c.accuracy | 0} m`;
   if (!act || act.paused || c.accuracy > 30) return;
   const p = [c.latitude, c.longitude, c.altitude, t, act.dist, act.moving, act.seg], q = act.pts.at(-1);
   if (q && q[6] === act.seg) {
-    const m = dist(q, p), v = m / ((t - q[3]) / 1000);
+    const dt = (t - q[3]) / 1000, m = dist(q, p), v = m / dt;
     if (m < 4 || v > (act.type === 'Ride' ? 25 : 10)) return;
-    act.dist += m; p[4] = act.dist; act.lastMove = Date.now(); act.max = Math.max(act.max, c.speed || v);
+    if (dt > 0 && v > .5) act.moving += Math.min(dt, 30);
+    p[5] = act.moving;
+    act.dist += m; p[4] = act.dist; act.lastMove = t; act.max = Math.max(act.max, c.speed || v);
   }
   if (c.altitude != null) { act.ref ??= c.altitude; const dz = c.altitude - act.ref; if (Math.abs(dz) > 4) { if (dz > 0) act.gain += dz; act.ref = c.altitude } }
   const latlng = p.slice(0, 2);
@@ -135,28 +285,46 @@ function fix({ coords: c, timestamp: t }) {
 }
 function tick() {
   if (!act) return;
+  const now = Date.now();
+  const pausedMs = Number(act.pausedTotal || 0) + (act.paused && act.pausedAt ? now - act.pausedAt : 0);
+  act.elapsed = Math.max(Number(act.elapsed || 0), Math.floor((now - act.date - pausedMs) / 1000));
   const auto = Date.now() - act.lastMove > 6000;
-  if (!act.paused) { act.elapsed++; if (!auto) act.moving++ }
   cards('live', [[(act.dist / 1000).toFixed(2) + ' km', 'Distance'], [fmt(act.moving), act.paused ? 'Paused' : auto ? 'Auto-paused' : 'Moving time'],
     [act.type === 'Ride' ? (act.dist / (act.moving || 1) * 3.6).toFixed(1) + ' km/h' : pace(act.moving, act.dist), 'Average pace / speed'], [Math.round(act.gain) + ' m', 'Elevation gain'], [act.steps, 'Steps'], [fmt(act.elapsed), 'Elapsed']]);
   $('splits').innerHTML = act.splits.map((s, i) => `<div class="item">Km ${i + 1}: ${fmt(s)}</div>`).join('') + act.laps.map((l, i) => `<div class="item">Lap ${i + 1}: ${fmt(l[0])}, ${(l[1] / 1000).toFixed(2)} km</div>`).join('');
 }
-$('go').onclick = () => {
+$('go').onclick = async () => {
   if (!act) {
-    if (!window.L || !navigator.geolocation) return $('gps').textContent = 'Map or GPS unavailable. Check your connection.';
-    if (!counting && typeof DeviceMotionEvent !== 'undefined' && !DeviceMotionEvent.requestPermission) startCounting();
-    act = { type: $('type').value, date: Date.now(), dist: 0, moving: 0, elapsed: 0, gain: 0, max: 0, steps: 0, pts: [], splits: [], laps: [], mark: [0, 0], seg: 0, lastMove: 0 };
+    if (!window.L || (!nativeApp && !navigator.geolocation)) return $('gps').textContent = 'Map or GPS unavailable. Check your connection.';
+    if (!nativeApp && !counting && typeof DeviceMotionEvent !== 'undefined' && !DeviceMotionEvent.requestPermission) startCounting();
+    act = { type: $('type').value, date: Date.now(), dist: 0, moving: 0, elapsed: 0, pausedTotal: 0, gain: 0, max: 0, steps: 0, pts: [], splits: [], laps: [], mark: [0, 0], seg: 0, lastMove: 0, lastPointTime: 0, logCursor: 0 };
     line.setLatLngs([]); routeHalo.setLatLngs([]); routeSegments = [];
     if (positionMarker) { map.removeLayer(positionMarker); positionMarker = null }
     $('gps').textContent = 'Waiting for GPS…'; wake();
-    act.watch = navigator.geolocation.watchPosition(fix, e => $('gps').textContent = e.message, { enableHighAccuracy: true, maximumAge: 0 });
-    act.timer = setInterval(tick, 1000); $('lap').hidden = $('stop').hidden = false; $('go').textContent = 'Pause';
-  } else { act.paused = !act.paused; if (!act.paused) act.seg++; $('go').textContent = act.paused ? 'Resume' : 'Pause' }
+    if (nativeApp) {
+      const { entries = [] } = await BackgroundGeolocation.getLocationLog({ limit: 100000 });
+      if (entries.length) await BackgroundGeolocation.clearLocationLog({ upToId: entries.at(-1).id });
+    }
+    $('lap').hidden = $('stop').hidden = false; $('go').textContent = 'Pause';
+    act.timer = setInterval(tick, 1000); save();
+    try { await resumeActivityTracking() } catch (error) { $('gps').textContent = `Could not start background GPS: ${error.message}` }
+  } else if (!act.paused) {
+    act.paused = true; act.pausedAt = Date.now();
+    await stopActivityTracking(); $('go').textContent = 'Resume'; save();
+  } else {
+    if (act.pausedAt) act.pausedTotal = Number(act.pausedTotal || 0) + Date.now() - act.pausedAt;
+    act.pausedAt = null; act.paused = false; act.seg++;
+    $('go').textContent = 'Pause'; save();
+    try { await resumeActivityTracking() } catch (error) { $('gps').textContent = `Could not resume background GPS: ${error.message}` }
+  }
 };
 $('lap').onclick = () => { act.laps.push([act.moving - act.mark[0], act.dist - act.mark[1]]); act.mark = [act.moving, act.dist] };
-$('stop').onclick = () => {
-  navigator.geolocation.clearWatch(act.watch); clearInterval(act.timer);
-  const { watch, timer, ref, mark, lastMove, paused, ...done } = act; acts.unshift(done); act = null; save();
+$('stop').onclick = async () => {
+  await syncNativeActivitySteps();
+  await stopActivityTracking();
+  if (nativeApp) await drainNativeLocationLog();
+  clearInterval(act.timer);
+  const { watch, timer, ref, mark, lastMove, paused, pausedAt, pausedTotal, lastPointTime, logCursor, ...done } = act; acts.unshift(done); act = null; save();
   syncNow();
   $('lap').hidden = $('stop').hidden = true; $('go').textContent = 'Start activity'; $('gps').textContent = 'Activity saved to History.';
 };
@@ -272,16 +440,34 @@ function showApp(user, offline = false) {
   setAccountDetails(user);
   for (const key of Object.keys(cfg)) if ($(key)) $(key).value = cfg[key];
   render();
-  if (!counting) startCounting();
+  if (!nativeApp && !counting) startCounting();
+  if (nativeApp) startNativePedometer();
+  if (act) {
+    showSection('record');
+    act.paused ??= false;
+    act.pausedTotal ??= 0;
+    $('lap').hidden = $('stop').hidden = false;
+    $('go').textContent = act.paused ? 'Resume' : 'Pause';
+    if (act.timer) clearInterval(act.timer);
+    syncNativeActivitySteps();
+    if (!act.paused) resumeActivityTracking().catch(error => { $('gps').textContent = `Background GPS could not resume: ${error.message}` });
+    act.timer = setInterval(tick, 1000);
+    tick();
+  }
   if (offline) setSyncStatus('Offline · using saved movement on this device. Sync will resume when you’re online.', 'offline');
   else setSyncStatus('Checking your cloud data…');
 }
 function resetLocalData() {
+  if (act?.timer) clearInterval(act.timer);
+  void stopActivityTracking();
+  if (nativePedometerListener) { nativePedometerListener.remove().catch(() => {}); nativePedometerListener = null }
+  if (nativeApp) CapacitorPedometer.stopMeasurementUpdates().catch(() => {});
+  act = null;
   for (const key of Object.keys(cfg)) delete cfg[key];
   Object.assign(cfg, DEFAULT_CFG);
   for (const key of Object.keys(days)) delete days[key];
   acts.splice(0, acts.length);
-  for (const key of ['cfg', 'days', 'acts', 'stride.ownerId', 'stride.localIdentity']) localStorage.removeItem(key);
+  for (const key of ['cfg', 'days', 'acts', 'stride.ownerId', 'stride.localIdentity', 'stride.activeActivity']) localStorage.removeItem(key);
   hasLocalData = false;
   localMergeAllowed = false;
   if (motionListener) removeEventListener('devicemotion', motionListener);
@@ -388,6 +574,10 @@ function clearAccountUi() {
   showAuthView('login', 'You’ve logged out. Log in to continue.', 'success');
 }
 async function logOut() {
+  if (act) {
+    setSyncStatus('Finish the active activity before logging out so its route can be saved.', 'error');
+    return;
+  }
   $('logoutButton').disabled = true;
   setSyncStatus('Saving your latest changes before logging out…');
   let synced = false;

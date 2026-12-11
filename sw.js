@@ -1,5 +1,5 @@
-const SHELL_CACHE = 'stride-shell-v2-auth';
-const RUNTIME_CACHE = 'stride-runtime-v2-auth';
+const SHELL_CACHE = 'stride-shell-v3-native';
+const RUNTIME_CACHE = 'stride-runtime-v3-native';
 const SUPABASE_CDN = 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.0';
 const LEAFLET_ASSETS = [
   'https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css',
