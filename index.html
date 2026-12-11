@@ -14,7 +14,45 @@
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
-  <main class="app-shell">
+  <section id="authGate" class="auth-gate" aria-live="polite">
+    <div class="auth-shell">
+      <a class="brand auth-brand" href="#" aria-label="Stride"><span class="brand-mark" aria-hidden="true">↗</span><span>stride<span class="brand-period">.</span></span></a>
+      <div id="authLoading" class="panel auth-loading"><span class="auth-spinner" aria-hidden="true"></span><span>Loading your account…</span></div>
+      <div id="authForms" hidden>
+        <form id="loginForm" class="panel auth-card" hidden>
+          <p class="eyebrow">WELCOME BACK</p><h1>Log in</h1><p class="auth-intro">Sign in to see your movement and sync across devices.</p>
+          <label for="loginEmail">Email</label><input id="loginEmail" name="email" type="email" autocomplete="email" required>
+          <label for="loginPassword">Password</label><input id="loginPassword" name="password" type="password" autocomplete="current-password" required>
+          <button class="button button-primary auth-submit" type="submit">Log in</button>
+          <button class="auth-link forgot-link" type="button" data-auth-view="forgot">Forgot password?</button>
+          <p class="auth-switch">New to Stride? <button class="auth-link" type="button" data-auth-view="signup">Create an account</button></p>
+        </form>
+        <form id="signupForm" class="panel auth-card" hidden>
+          <p class="eyebrow">A FRESH START</p><h1>Create account</h1><p class="auth-intro">Your movement, safely synced wherever you use Stride.</p>
+          <label for="signupName">Name</label><input id="signupName" name="name" type="text" autocomplete="name" value="divu" required maxlength="80">
+          <label for="signupEmail">Email</label><input id="signupEmail" name="email" type="email" autocomplete="email" value="divu10.op@gmail.com" required>
+          <label for="signupPassword">Password</label><input id="signupPassword" name="password" type="password" autocomplete="new-password" minlength="6" required>
+          <button class="button button-primary auth-submit" type="submit">Create account</button>
+          <p class="auth-switch">Already have an account? <button class="auth-link" type="button" data-auth-view="login">Log in</button></p>
+        </form>
+        <form id="forgotForm" class="panel auth-card" hidden>
+          <p class="eyebrow">ACCOUNT RECOVERY</p><h1>Reset password</h1><p class="auth-intro">We’ll email you a secure link to choose a new password.</p>
+          <label for="forgotEmail">Email</label><input id="forgotEmail" name="email" type="email" autocomplete="email" required>
+          <button class="button button-primary auth-submit" type="submit">Send reset link</button>
+          <p class="auth-switch"><button class="auth-link" type="button" data-auth-view="login">Back to log in</button></p>
+        </form>
+        <form id="resetForm" class="panel auth-card" hidden>
+          <p class="eyebrow">ACCOUNT RECOVERY</p><h1>Choose a new password</h1><p class="auth-intro">Use at least 6 characters for your new password.</p>
+          <label for="resetPassword">New password</label><input id="resetPassword" name="password" type="password" autocomplete="new-password" minlength="6" required>
+          <label for="resetPasswordConfirm">Confirm new password</label><input id="resetPasswordConfirm" name="confirm" type="password" autocomplete="new-password" minlength="6" required>
+          <button class="button button-primary auth-submit" type="submit">Save new password</button>
+        </form>
+        <p id="authMessage" class="auth-message" role="status" aria-live="polite"></p>
+      </div>
+    </div>
+  </section>
+
+  <main class="app-shell" hidden>
     <header class="topbar">
       <a class="brand" href="#today" aria-label="Stride home"><span class="brand-mark" aria-hidden="true">↗</span><span>stride<span class="brand-period">.</span></span></a>
       <span class="date-label" id="dateLabel">YOUR DAILY MOVEMENT</span>
@@ -47,7 +85,7 @@
 
     <section id="record" class="page-section" hidden>
       <div class="section-heading"><div><p class="eyebrow">GET OUT THERE</p><h1>Record</h1></div><span class="record-mark" aria-hidden="true">⌖</span></div>
-      <article class="panel record-panel"><label class="field-label" for="type">ACTIVITY</label><select id="type"><option>Run</option><option>Walk</option><option>Hike</option><option>Ride</option></select><div id="map" aria-label="Activity route map"></div><div class="grid live-grid" id="live"></div><div class="record-actions"><button id="go" class="button button-primary">Start activity <span aria-hidden="true">→</span></button><button id="lap" class="button button-secondary" hidden>Lap</button><button id="stop" class="button button-danger" hidden>Finish</button></div><p id="gps" class="gps-status"></p></article>
+      <article class="panel record-panel"><label class="field-label" for="type">ACTIVITY</label><select id="type"><option>Run</option><option>Walk</option><option>Hike</option><option>Ride</option></select><div class="map-wrap"><div id="map" aria-label="Activity route map"></div><p id="gps" class="gps-status">Start an activity to find your route.</p></div><div class="grid live-grid" id="live"></div><div class="record-actions"><button id="go" class="button button-primary">Start activity <span aria-hidden="true">→</span></button><button id="lap" class="button button-secondary" hidden>Lap</button><button id="stop" class="button button-danger" hidden>Finish</button></div></article>
       <div id="splits" class="splits-list"></div>
     </section>
 
@@ -62,11 +100,13 @@
       <article class="panel settings-panel"><div class="settings-intro"><span class="settings-icon" aria-hidden="true">⚙</span><div><h2>Your details</h2><p>Used to personalize your movement stats.</p></div></div><label for="height">Height <span class="input-wrap"><input id="height" type="number" inputmode="decimal"><span>cm</span></span></label><label for="weight">Weight <span class="input-wrap"><input id="weight" type="number" inputmode="decimal"><span>kg</span></span></label></article>
       <article class="panel settings-panel"><div class="settings-intro"><span class="settings-icon goal-settings-icon" aria-hidden="true">◎</span><div><h2>Your daily goal</h2><p>A gentle target, set by you.</p></div></div><label for="goal">Daily step goal <span class="input-wrap"><input id="goal" type="number" inputmode="numeric"><span>steps</span></span></label></article>
       <article class="panel settings-panel"><div class="settings-intro"><span class="settings-icon" aria-hidden="true">⌁</span><div><h2>Step sensitivity</h2><p>Lower sensitivity counts more steps.</p></div></div><label class="range-label" for="sens">Sensitivity <input id="sens" type="range" min="0.6" max="2.5" step="0.1"></label></article>
-      <p class="privacy-note">Your movement stays on this device.</p>
+      <article class="panel account-panel"><div class="settings-intro"><span class="settings-icon account-icon" aria-hidden="true">●</span><div><h2 id="accountName">Your account</h2><p id="accountEmail"></p></div></div><p id="syncStatus" class="sync-status" role="status" aria-live="polite">Waiting to sync…</p><button id="logoutButton" class="button button-secondary logout-button" type="button">Log out</button></article>
+      <p class="privacy-note">Your movement syncs to your account and stays available offline on this device.</p>
     </section>
   </main>
 
-  <nav class="bottom-nav" aria-label="Main navigation"><button class="nav-item on" data-t="today" aria-label="Today"><span class="nav-icon" aria-hidden="true">⌂</span><span>Today</span></button><button class="nav-item" data-t="insights" aria-label="Insights"><span class="nav-icon" aria-hidden="true">◷</span><span>Insights</span></button><button class="nav-item nav-record" data-t="record" aria-label="Record"><span class="record-nav-icon" aria-hidden="true">+</span><span>Record</span></button><button class="nav-item" data-t="history" aria-label="History"><span class="nav-icon" aria-hidden="true">▤</span><span>History</span></button><button class="nav-item" data-t="settings" aria-label="Settings"><span class="nav-icon" aria-hidden="true">⚙</span><span>Settings</span></button></nav>
+  <nav class="bottom-nav" aria-label="Main navigation" hidden><button class="nav-item on" data-t="today" aria-label="Today"><span class="nav-icon" aria-hidden="true">⌂</span><span>Today</span></button><button class="nav-item" data-t="insights" aria-label="Insights"><span class="nav-icon" aria-hidden="true">◷</span><span>Insights</span></button><button class="nav-item nav-record" data-t="record" aria-label="Record"><span class="record-nav-icon" aria-hidden="true">+</span><span>Record</span></button><button class="nav-item" data-t="history" aria-label="History"><span class="nav-icon" aria-hidden="true">▤</span><span>History</span></button><button class="nav-item" data-t="settings" aria-label="Settings"><span class="nav-icon" aria-hidden="true">⚙</span><span>Settings</span></button></nav>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.0"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
   <script src="steps.js"></script><script src="app.js"></script>
 </body>

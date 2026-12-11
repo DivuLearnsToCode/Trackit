@@ -1,5 +1,10 @@
-const SHELL_CACHE = 'stride-shell-v1';
-const RUNTIME_CACHE = 'stride-runtime-v1';
+const SHELL_CACHE = 'stride-shell-v2-auth';
+const RUNTIME_CACHE = 'stride-runtime-v2-auth';
+const SUPABASE_CDN = 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.0';
+const LEAFLET_ASSETS = [
+  'https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css',
+  'https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js'
+];
 const SHELL_FILES = [
   './',
   './index.html',
@@ -12,7 +17,12 @@ const SHELL_FILES = [
 ];
 
 self.addEventListener('install', event => {
-  event.waitUntil(caches.open(SHELL_CACHE).then(cache => cache.addAll(SHELL_FILES)));
+  event.waitUntil((async () => {
+    const cache = await caches.open(SHELL_CACHE);
+    await cache.addAll(SHELL_FILES);
+    try { await cache.add(SUPABASE_CDN) } catch { /* Authentication can still load online later. */ }
+    await Promise.all(LEAFLET_ASSETS.map(asset => cache.add(asset).catch(() => {})));
+  })());
   self.skipWaiting();
 });
 
@@ -46,10 +56,10 @@ self.addEventListener('fetch', event => {
     return;
   }
 
-  if (!['cdnjs.cloudflare.com', 'fonts.googleapis.com', 'fonts.gstatic.com'].includes(url.hostname)) return;
+  if (!['cdnjs.cloudflare.com', 'fonts.googleapis.com', 'fonts.gstatic.com', 'cdn.jsdelivr.net'].includes(url.hostname)) return;
   event.respondWith((async () => {
     const cache = await caches.open(RUNTIME_CACHE);
-    const cached = await cache.match(request);
+    const cached = await caches.match(request);
     if (cached) return cached;
     try {
       const response = await fetch(request);

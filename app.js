@@ -1,7 +1,15 @@
 const $ = id => document.getElementById(id);
 const load = (k, d) => { try { return JSON.parse(localStorage[k]) } catch { return d } };
-const save = () => { try { localStorage.cfg = JSON.stringify(cfg); localStorage.days = JSON.stringify(days); localStorage.acts = JSON.stringify(acts) } catch { $('status').textContent = 'Storage is full. Delete old activities.' } };
-const cfg = load('cfg', { height: 170, weight: 65, goal: 8000, sens: 1.2 }), days = load('days', {}), acts = load('acts', []);
+const save = () => { try { localStorage.cfg = JSON.stringify(cfg); localStorage.days = JSON.stringify(days); localStorage.acts = JSON.stringify(acts); if (appReady) hasLocalData = true } catch { $('status').textContent = 'Storage is full. Delete old activities.' } };
+const DEFAULT_CFG = { height: 170, weight: 65, goal: 8000, sens: 1.2 };
+const localDataExists = ['cfg', 'days', 'acts'].some(k => localStorage.getItem(k) != null);
+let hasLocalData = localDataExists;
+const localOwner = localStorage.getItem('stride.ownerId');
+const cfg = load('cfg', { ...DEFAULT_CFG }), days = load('days', {}), acts = load('acts', []);
+let appReady = false, authClient = null, authUser = null, pullSucceeded = false, syncInProgress = false, lastSyncedData = null;
+let motionListener = null;
+let passwordRecoveryMode = false;
+const syncWaiters = [];
 const key = (d = new Date()) => d.toLocaleDateString('en-CA');
 const day = () => days[key()] ||= { steps: 0, dist: 0, active: 0, brisk: 0, hours: Array(24).fill(0), cad: Array(5).fill(0), best: 0, bout: 0 };
 const fmt = s => [s / 3600, s / 60 % 60, s % 60].map(v => String(v | 0).padStart(2, '0')).join(':');
@@ -10,7 +18,7 @@ const cards = (id, list) => $(id).innerHTML = list.map(([v, l]) => `<div><b>${v}
 const bars = (id, v, lab) => { const max = Math.max(...v, 1), w = 320 / v.length;
   $(id).innerHTML = '<svg viewBox="0 0 320 100">' + v.map((n, i) => `<rect x="${i * w + 1}" y="${85 - n / max * 80}" width="${w - 2}" height="${n / max * 80}"><title>${n | 0}</title></rect><text x="${i * w + 1}" y="97">${lab[i]}</text>`).join('') + `<text x="0" y="8">${max | 0}</text></svg>` };
 
-let act = null, map, line;
+let act = null, map, line, routeHalo, positionMarker, routeSegments = [];
 function onSteps(n, gap) {
   if (act?.type === 'Ride') return;
   const d = day(), spm = gap ? 60000 / gap : 100, h = cfg.height / 100;
@@ -65,7 +73,8 @@ async function startCounting(fromGesture = false) {
       $('status').textContent = 'Motion access was not allowed. Enable it in your browser settings, then tap the page to retry.';
       return;
     }
-    addEventListener('devicemotion', Pedometer(onSteps, () => +cfg.sens));
+    motionListener = Pedometer(onSteps, () => +cfg.sens);
+    addEventListener('devicemotion', motionListener);
     counting = true;
     $('status').textContent = 'Counting steps. Keep Stride open with your screen on.';
     wake();
@@ -77,17 +86,31 @@ async function startCounting(fromGesture = false) {
 }
 if (typeof DeviceMotionEvent !== 'undefined' && DeviceMotionEvent.requestPermission) {
   $('status').textContent = 'Tap anywhere once to allow motion access and start counting. Keep this page open with your screen on.';
-  document.addEventListener('touchend', () => startCounting(true), { passive: true });
-} else {
-  startCounting();
+  document.addEventListener('touchend', () => { if (appReady && !counting) startCounting(true) }, { passive: true });
 }
-document.addEventListener('visibilitychange', () => document.hidden ? save() : (wake(), counting || startCounting()));
+document.addEventListener('visibilitychange', () => document.hidden ? (appReady && save()) : (appReady && (wake(), counting || startCounting())));
 
 // Activity recording
 const dist = (a, b) => L.latLng(a[0], a[1]).distanceTo([b[0], b[1]]);
 function initMap() {
   if (!window.L) return;
-  if (!map) { map = L.map('map').setView([20, 78], 4); L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { attribution: '© OpenStreetMap' }).addTo(map); line = L.polyline([], { weight: 5 }).addTo(map) }
+  if (!map) {
+    const previous = acts.find(a => a.pts?.length)?.pts.at(-1);
+    map = L.map('map', { zoomControl: false, preferCanvas: true }).setView(previous ? previous.slice(0, 2) : [20, 78], previous ? 15 : 4);
+    L.control.zoom({ position: 'topright' }).addTo(map);
+    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+      maxZoom: 19,
+      className: 'stride-map-tile',
+      attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
+    }).addTo(map);
+    routeHalo = L.polyline([], { color: '#ffffff', weight: 10, opacity: .96, lineCap: 'round', lineJoin: 'round' }).addTo(map);
+    line = L.polyline([], { color: '#236b4c', weight: 6, opacity: 1, lineCap: 'round', lineJoin: 'round' }).addTo(map);
+    if (!previous && navigator.geolocation) navigator.geolocation.getCurrentPosition(
+      ({ coords: c }) => { if (map && !act) map.setView([c.latitude, c.longitude], 15) },
+      () => {},
+      { enableHighAccuracy: false, maximumAge: 300000, timeout: 8000 }
+    );
+  }
   map.invalidateSize();
 }
 function fix({ coords: c, timestamp: t }) {
@@ -100,7 +123,14 @@ function fix({ coords: c, timestamp: t }) {
     act.dist += m; p[4] = act.dist; act.lastMove = Date.now(); act.max = Math.max(act.max, c.speed || v);
   }
   if (c.altitude != null) { act.ref ??= c.altitude; const dz = c.altitude - act.ref; if (Math.abs(dz) > 4) { if (dz > 0) act.gain += dz; act.ref = c.altitude } }
-  act.pts.push(p); line.addLatLng(p.slice(0, 2)); map.setView(p.slice(0, 2), 17);
+  const latlng = p.slice(0, 2);
+  if (!q || q[6] !== act.seg) routeSegments.push([]);
+  routeSegments[routeSegments.length - 1].push(latlng);
+  act.pts.push(p); routeHalo.setLatLngs(routeSegments); line.setLatLngs(routeSegments);
+  if (!positionMarker) positionMarker = L.circleMarker(latlng, { radius: 7, color: '#ffffff', weight: 3, fillColor: '#236b4c', fillOpacity: 1 }).addTo(map);
+  else positionMarker.setLatLng(latlng);
+  if (!q) map.setView(latlng, 16);
+  else map.panTo(latlng, { animate: true, duration: .35 });
   if (act.dist >= (act.splits.length + 1) * 1000) act.splits.push(act.moving - act.splits.reduce((a, b) => a + b, 0));
 }
 function tick() {
@@ -116,7 +146,9 @@ $('go').onclick = () => {
     if (!window.L || !navigator.geolocation) return $('gps').textContent = 'Map or GPS unavailable. Check your connection.';
     if (!counting && typeof DeviceMotionEvent !== 'undefined' && !DeviceMotionEvent.requestPermission) startCounting();
     act = { type: $('type').value, date: Date.now(), dist: 0, moving: 0, elapsed: 0, gain: 0, max: 0, steps: 0, pts: [], splits: [], laps: [], mark: [0, 0], seg: 0, lastMove: 0 };
-    line.setLatLngs([]); wake();
+    line.setLatLngs([]); routeHalo.setLatLngs([]); routeSegments = [];
+    if (positionMarker) { map.removeLayer(positionMarker); positionMarker = null }
+    $('gps').textContent = 'Waiting for GPS…'; wake();
     act.watch = navigator.geolocation.watchPosition(fix, e => $('gps').textContent = e.message, { enableHighAccuracy: true, maximumAge: 0 });
     act.timer = setInterval(tick, 1000); $('lap').hidden = $('stop').hidden = false; $('go').textContent = 'Pause';
   } else { act.paused = !act.paused; if (!act.paused) act.seg++; $('go').textContent = act.paused ? 'Resume' : 'Pause' }
@@ -125,6 +157,7 @@ $('lap').onclick = () => { act.laps.push([act.moving - act.mark[0], act.dist - a
 $('stop').onclick = () => {
   navigator.geolocation.clearWatch(act.watch); clearInterval(act.timer);
   const { watch, timer, ref, mark, lastMove, paused, ...done } = act; acts.unshift(done); act = null; save();
+  syncNow();
   $('lap').hidden = $('stop').hidden = true; $('go').textContent = 'Start activity'; $('gps').textContent = 'Activity saved to History.';
 };
 
@@ -138,7 +171,7 @@ function history() {
 }
 window.gpx = i => { const a = acts[i], x = `<?xml version="1.0"?><gpx version="1.1" creator="Stride" xmlns="http://www.topografix.com/GPX/1/1"><trk><type>${a.type}</type>` + [...new Set(a.pts.map(p => p[6]))].map(s => '<trkseg>' + a.pts.filter(p => p[6] === s).map(p => `<trkpt lat="${p[0]}" lon="${p[1]}">${p[2] != null ? `<ele>${p[2]}</ele>` : ''}<time>${new Date(p[3]).toISOString()}</time></trkpt>`).join('') + '</trkseg>').join('') + '</trk></gpx>';
   const l = document.createElement('a'); l.href = URL.createObjectURL(new Blob([x])); l.download = `activity-${a.date}.gpx`; l.click() };
-window.del = i => { if (confirm('Delete this activity?')) { acts.splice(i, 1); save(); history() } };
+window.del = i => { if (confirm('Delete this activity?')) { acts.splice(i, 1); save(); history(); syncNow() } };
 
 function showSection(t) {
   if (!$(t)) return;
@@ -158,7 +191,329 @@ document.querySelector('nav button').className = 'nav-item on';
 document.querySelector('nav button').setAttribute('aria-current', 'page');
 const dateLabel = $('dateLabel');
 dateLabel.textContent = new Date().toLocaleDateString('en', { weekday: 'short', month: 'short', day: 'numeric' }).toUpperCase();
-setInterval(render, 1000); setInterval(save, 5000); addEventListener('pagehide', save); render();
+
+function setAuthMessage(message = '', kind = '') {
+  $('authMessage').textContent = message;
+  $('authMessage').className = `auth-message${kind ? ` ${kind}` : ''}`;
+}
+function setSyncStatus(message, state = '') {
+  const status = $('syncStatus');
+  status.textContent = message;
+  status.dataset.state = state;
+}
+function releaseSync() {
+  syncInProgress = false;
+  syncWaiters.splice(0).forEach(resolve => resolve());
+}
+function showAuthView(view = 'login', message = '', kind = '') {
+  $('authGate').hidden = false;
+  $('authLoading').hidden = true;
+  $('authForms').hidden = false;
+  for (const name of ['login', 'signup', 'forgot', 'reset']) $(`${name}Form`).hidden = name !== view;
+  setAuthMessage(message, kind);
+}
+function setBusy(form, busy, label) {
+  const button = form.querySelector('[type="submit"]');
+  button.disabled = busy;
+  if (busy) { button.dataset.label = button.textContent; button.textContent = label || 'Please wait…' }
+  else if (button.dataset.label) { button.textContent = button.dataset.label; delete button.dataset.label }
+}
+function currentData() {
+  return JSON.parse(JSON.stringify({ cfg, days, acts }));
+}
+function applyData(data) {
+  for (const key of Object.keys(cfg)) delete cfg[key];
+  Object.assign(cfg, DEFAULT_CFG, data?.cfg || {});
+  for (const key of Object.keys(days)) delete days[key];
+  Object.assign(days, data?.days || {});
+  acts.splice(0, acts.length, ...(Array.isArray(data?.acts) ? data.acts : []));
+  for (const key of Object.keys(cfg)) if ($(key)) $(key).value = cfg[key];
+  save();
+  render();
+}
+function mergeData(local, cloud) {
+  const localCfg = hasLocalData && localMergeAllowed ? local.cfg || {} : {};
+  const merged = { cfg: { ...DEFAULT_CFG, ...(cloud?.cfg || {}), ...localCfg }, days: {}, acts: [] };
+  const dayKeys = new Set([...Object.keys(cloud?.days || {}), ...Object.keys(local?.days || {})]);
+  for (const date of dayKeys) {
+    const here = local?.days?.[date], there = cloud?.days?.[date];
+    if (!here) merged.days[date] = there;
+    else if (!there) merged.days[date] = here;
+    else merged.days[date] = Number(here.steps || 0) > Number(there.steps || 0) ? here : there;
+  }
+  const activities = new Map();
+  for (const activity of cloud?.acts || []) if (activity?.date != null) activities.set(String(activity.date), activity);
+  if (hasLocalData && localMergeAllowed) {
+    for (const activity of local?.acts || []) if (activity?.date != null) activities.set(String(activity.date), activity);
+  }
+  merged.acts = [...activities.values()].sort((a, b) => Number(b.date) - Number(a.date));
+  return merged;
+}
+let localMergeAllowed = !localOwner;
+
+function accountName(user) {
+  return user?.user_metadata?.name || user?.user_metadata?.full_name || user?.email?.split('@')[0] || 'Stride account';
+}
+function setAccountDetails(user) {
+  $('accountName').textContent = accountName(user);
+  $('accountEmail').textContent = user?.email || '';
+}
+function showApp(user, offline = false) {
+  authUser = user;
+  appReady = true;
+  $('authGate').hidden = true;
+  document.querySelector('.app-shell').hidden = false;
+  document.querySelector('.bottom-nav').hidden = false;
+  document.querySelectorAll('.page-section').forEach(section => section.hidden = section.id !== 'today');
+  document.querySelectorAll('.nav-item').forEach(button => {
+    button.classList.toggle('on', button.dataset.t === 'today');
+    button.setAttribute('aria-current', button.dataset.t === 'today' ? 'page' : 'false');
+  });
+  setAccountDetails(user);
+  for (const key of Object.keys(cfg)) if ($(key)) $(key).value = cfg[key];
+  render();
+  if (!counting) startCounting();
+  if (offline) setSyncStatus('Offline · using saved movement on this device. Sync will resume when you’re online.', 'offline');
+  else setSyncStatus('Checking your cloud data…');
+}
+function resetLocalData() {
+  for (const key of Object.keys(cfg)) delete cfg[key];
+  Object.assign(cfg, DEFAULT_CFG);
+  for (const key of Object.keys(days)) delete days[key];
+  acts.splice(0, acts.length);
+  for (const key of ['cfg', 'days', 'acts', 'stride.ownerId', 'stride.localIdentity']) localStorage.removeItem(key);
+  hasLocalData = false;
+  localMergeAllowed = false;
+  if (motionListener) removeEventListener('devicemotion', motionListener);
+  motionListener = null;
+  counting = false;
+}
+async function pushData(payload = currentData()) {
+  if (!authClient || !authUser || !pullSucceeded || !navigator.onLine) return false;
+  setSyncStatus('Syncing changes…');
+  const { error } = await authClient.from('userdata').upsert({
+    user_id: authUser.id,
+    data: payload,
+    updated_at: new Date().toISOString()
+  }, { onConflict: 'user_id' });
+  if (error) {
+    setSyncStatus(`Couldn’t sync: ${error.message}`, 'error');
+    return false;
+  }
+  lastSyncedData = JSON.stringify(payload);
+  setSyncStatus('All movement is synced.', 'ok');
+  return true;
+}
+async function pullAndMerge() {
+  if (!authClient || !authUser || !navigator.onLine || syncInProgress) return false;
+  syncInProgress = true;
+  setSyncStatus('Loading your cloud movement…');
+  try {
+    const { data, error } = await authClient.from('userdata').select('data').eq('user_id', authUser.id).maybeSingle();
+    if (error) throw error;
+    const local = currentData();
+    const cloud = data?.data && typeof data.data === 'object' ? data.data : null;
+    const merged = mergeData(local, cloud);
+    pullSucceeded = true;
+    localMergeAllowed = true;
+    hasLocalData = true;
+    localStorage.setItem('stride.ownerId', authUser.id);
+    applyData(merged);
+    lastSyncedData = cloud ? JSON.stringify(cloud) : null;
+    const mergedJson = JSON.stringify(currentData());
+    if (mergedJson !== lastSyncedData && !(await pushData(currentData()))) return false;
+    if (mergedJson === lastSyncedData) setSyncStatus('All movement is synced.', 'ok');
+    return true;
+  } catch (error) {
+    setSyncStatus(`Cloud sync unavailable: ${error.message || 'Check your connection and userdata table.'} Your saved data is still available offline.`, navigator.onLine ? 'error' : 'offline');
+    return false;
+  } finally {
+    releaseSync();
+  }
+}
+async function syncTick() {
+  if (!authUser || syncInProgress) return;
+  if (!navigator.onLine) {
+    setSyncStatus('Offline · changes are saved on this device and will sync when you reconnect.', 'offline');
+    return;
+  }
+  if (!pullSucceeded) { await pullAndMerge(); return }
+  if (JSON.stringify(currentData()) !== lastSyncedData) await syncNow();
+}
+async function syncNow() {
+  while (syncInProgress) await new Promise(resolve => syncWaiters.push(resolve));
+  if (!authUser) return true;
+  if (!navigator.onLine) {
+    setSyncStatus('Offline · changes are saved on this device.', 'offline');
+    return false;
+  }
+  if (!pullSucceeded) return pullAndMerge();
+  if (JSON.stringify(currentData()) === lastSyncedData) return true;
+  syncInProgress = true;
+  try { return await pushData() }
+  finally { releaseSync() }
+}
+async function activateAccount(user) {
+  if (localOwner && localOwner !== user.id) {
+    resetLocalData();
+  } else {
+    localMergeAllowed = true;
+  }
+  localStorage.setItem('stride.ownerId', user.id);
+  localStorage.setItem('stride.localIdentity', JSON.stringify({ id: user.id, email: user.email, user_metadata: user.user_metadata || {} }));
+  showApp(user);
+  pullSucceeded = false;
+  lastSyncedData = null;
+  await syncTick();
+}
+async function syncTickSafe() {
+  try { await syncTick() } catch (error) { setSyncStatus(`Cloud sync failed: ${error.message}`, 'error') }
+}
+async function submitForm(form, callback) {
+  const button = form.querySelector('[type="submit"]');
+  setBusy(form, true, button.textContent === 'Log in' ? 'Logging in…' : undefined);
+  setAuthMessage('');
+  try { await callback(new FormData(form)) }
+  catch (error) { setAuthMessage(error.message || 'Something went wrong. Please try again.', 'error') }
+  finally { setBusy(form, false) }
+}
+function clearAccountUi() {
+  appReady = false;
+  authUser = null;
+  pullSucceeded = false;
+  lastSyncedData = null;
+  document.querySelector('.app-shell').hidden = true;
+  document.querySelector('.bottom-nav').hidden = true;
+  $('authGate').hidden = false;
+  showAuthView('login', 'You’ve logged out. Log in to continue.', 'success');
+}
+async function logOut() {
+  $('logoutButton').disabled = true;
+  setSyncStatus('Saving your latest changes before logging out…');
+  let synced = false;
+  try { synced = await syncNow() } catch { synced = false }
+  if (!synced && !confirm('Cloud sync did not finish. If you log out now, this device’s saved movement will be cleared and unsynced changes may be lost. Continue?')) {
+    $('logoutButton').disabled = false;
+    setSyncStatus('Still signed in. Your movement remains saved on this device.', 'offline');
+    return;
+  }
+  if (authClient) {
+    const { error } = await authClient.auth.signOut({ scope: 'local' });
+    if (error) {
+      $('logoutButton').disabled = false;
+      setSyncStatus(`Couldn’t log out: ${error.message}`, 'error');
+      return;
+    }
+  } else localStorage.removeItem('sb-ldkroslimukndndgjsdi-auth-token');
+  resetLocalData();
+  clearAccountUi();
+  $('logoutButton').disabled = false;
+}
+function bindAuthForms() {
+  document.querySelector('.auth-brand').onclick = event => event.preventDefault();
+  document.querySelectorAll('[data-auth-view]').forEach(button => button.onclick = () => showAuthView(button.dataset.authView));
+  $('loginForm').addEventListener('submit', event => {
+    event.preventDefault();
+    submitForm(event.currentTarget, async values => {
+      if (!authClient) throw new Error('Account service is unavailable. Reconnect and reload Stride.');
+      const { data, error } = await authClient.auth.signInWithPassword({ email: values.get('email'), password: values.get('password') });
+      if (error) throw error;
+      await activateAccount(data.user);
+    });
+  });
+  $('signupForm').addEventListener('submit', event => {
+    event.preventDefault();
+    submitForm(event.currentTarget, async values => {
+      if (!authClient) throw new Error('Account service is unavailable. Reconnect and reload Stride.');
+      const { data, error } = await authClient.auth.signUp({
+        email: values.get('email'), password: values.get('password'),
+        options: { data: { name: values.get('name').trim() } }
+      });
+      if (error) throw error;
+      if (data.session) await activateAccount(data.user);
+      else showAuthView('login', 'Account created. Check your email to confirm, then log in.', 'success');
+    });
+  });
+  $('forgotForm').addEventListener('submit', event => {
+    event.preventDefault();
+    submitForm(event.currentTarget, async values => {
+      if (!authClient) throw new Error('Account service is unavailable. Reconnect and reload Stride.');
+      const redirectTo = `${location.origin}${location.pathname}#reset-password`;
+      const { error } = await authClient.auth.resetPasswordForEmail(values.get('email'), { redirectTo });
+      if (error) throw error;
+      setAuthMessage('If an account exists for this email, a reset link is on its way.', 'success');
+    });
+  });
+  $('resetForm').addEventListener('submit', event => {
+    event.preventDefault();
+    submitForm(event.currentTarget, async values => {
+      const password = values.get('password');
+      if (password !== values.get('confirm')) throw new Error('The passwords do not match.');
+      if (!authClient) throw new Error('Account service is unavailable. Reconnect and reload Stride.');
+      const { data, error } = await authClient.auth.updateUser({ password });
+      if (error) throw error;
+      passwordRecoveryMode = false;
+      window.history.replaceState(null, '', `${location.pathname}${location.search}`);
+      await activateAccount(data.user);
+    });
+  });
+  $('logoutButton').onclick = logOut;
+}
+async function bootAccounts() {
+  bindAuthForms();
+  $('authLoading').hidden = false;
+  $('authForms').hidden = true;
+  if (!window.supabase?.createClient) {
+    const savedUser = load('stride.localIdentity', null);
+    if (!navigator.onLine && savedUser) {
+      localMergeAllowed = true;
+      showApp(savedUser, true);
+    } else {
+      showAuthView('login', 'Account services could not load. Reconnect and reload Stride.', 'error');
+    }
+    return;
+  }
+  authClient = window.supabase.createClient(
+    'https://ldkroslimukndndgjsdi.supabase.co',
+    'sb_publishable_xxKyw4lvk09hvwt5ooQbhg_31wzlTEi',
+    { auth: { autoRefreshToken: true, persistSession: true, detectSessionInUrl: true } }
+  );
+  authClient.auth.onAuthStateChange((event, session) => {
+    if (event === 'PASSWORD_RECOVERY') {
+      passwordRecoveryMode = true;
+      setTimeout(() => {
+        appReady = false;
+        document.querySelector('.app-shell').hidden = true;
+        document.querySelector('.bottom-nav').hidden = true;
+        showAuthView('reset', 'Choose a new password for your account.');
+      }, 0);
+    }
+  });
+  const savedUser = load('stride.localIdentity', null);
+  if (!navigator.onLine && savedUser) {
+    localMergeAllowed = true;
+    showApp(savedUser, true);
+  }
+  try {
+    const { data, error } = await authClient.auth.getSession();
+    if (error) throw error;
+    if (passwordRecoveryMode || location.hash.includes('reset-password')) showAuthView('reset');
+    else if (data.session?.user) await activateAccount(data.session.user);
+    else if (!navigator.onLine && savedUser) return;
+    else showAuthView('login');
+  } catch (error) {
+    if (!navigator.onLine && savedUser) {
+      localMergeAllowed = true;
+      if (!appReady) showApp(savedUser, true);
+    } else showAuthView('login', `Couldn’t restore your session: ${error.message}`, 'error');
+  }
+}
+setInterval(() => { if (appReady) render() }, 1000);
+setInterval(() => { if (appReady) save() }, 5000);
+setInterval(syncTickSafe, 30000);
+addEventListener('online', syncTickSafe);
+addEventListener('pagehide', () => { if (appReady) save() });
 if ('serviceWorker' in navigator) {
   addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
 }
+bootAccounts();
