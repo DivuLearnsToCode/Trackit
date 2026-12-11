@@ -6,6 +6,9 @@
   <meta name="theme-color" content="#f5f7f4">
   <meta name="description" content="A calm, personal space for tracking your movement.">
   <title>Stride — Move at your pace</title>
+  <link rel="manifest" href="manifest.json">
+  <link rel="icon" href="icon-192.png" type="image/png">
+  <link rel="apple-touch-icon" href="icon-192.png">
   <link rel="preconnect" href="https://cdnjs.cloudflare.com">
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
   <link rel="stylesheet" href="style.css">
@@ -29,7 +32,7 @@
       <div class="section-heading compact-heading"><div><p class="eyebrow">THE LITTLE THINGS ADD UP</p><h2>Your movement</h2></div></div>
       <div class="grid stat-grid" id="stats"></div>
       <article class="panel activity-prompt"><div class="prompt-icon" aria-hidden="true">◉</div><div class="prompt-copy"><h3>Ready to head out?</h3><p>Track a walk, run, hike or ride.</p></div><button class="button button-dark" data-open="record">Record <span aria-hidden="true">→</span></button></article>
-      <article class="panel chart-panel"><div class="panel-heading"><div><p class="eyebrow">YOUR DAY AT A GLANCE</p><h2>Steps by hour</h2></div><span class="chart-unit">STEPS</span></div><div id="hourly" class="chart"></div><div class="chart-axis"><span>12 AM</span><span>6 AM</span><span>12 PM</span><span>6 PM</span><span>12 AM</span></div></article>
+      <article class="panel chart-panel"><div class="panel-heading"><div><p class="eyebrow">YOUR DAY AT A GLANCE</p><h2>Steps by hour</h2></div><span class="chart-unit">STEPS</span></div><div id="hourly" class="chart"></div></article>
       <div class="sensor-note"><span class="sensor-icon" aria-hidden="true">⌁</span><p id="status">Starting step counter… Keep Stride open with your screen on.</p></div>
     </section>
 

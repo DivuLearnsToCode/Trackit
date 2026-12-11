@@ -77,7 +77,7 @@ async function startCounting(fromGesture = false) {
 }
 if (typeof DeviceMotionEvent !== 'undefined' && DeviceMotionEvent.requestPermission) {
   $('status').textContent = 'Tap anywhere once to allow motion access and start counting. Keep this page open with your screen on.';
-  document.addEventListener('pointerdown', () => startCounting(true));
+  document.addEventListener('touchend', () => startCounting(true), { passive: true });
 } else {
   startCounting();
 }
@@ -159,3 +159,6 @@ document.querySelector('nav button').setAttribute('aria-current', 'page');
 const dateLabel = $('dateLabel');
 dateLabel.textContent = new Date().toLocaleDateString('en', { weekday: 'short', month: 'short', day: 'numeric' }).toUpperCase();
 setInterval(render, 1000); setInterval(save, 5000); addEventListener('pagehide', save); render();
+if ('serviceWorker' in navigator) {
+  addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
+}
