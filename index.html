@@ -1,34 +1,70 @@
-<!doctype html><html lang="en"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>Stride</title>
-<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
-<link rel="stylesheet" href="style.css"></head><body>
-<main>
-<section id="today">
- <h1 id="steps">0</h1><p id="goalText"></p><progress id="bar" max="1" value="0"></progress>
- <div class="grid" id="stats"></div>
- <button id="enable">Start counting</button><p id="status">Keep this page open and the screen on.</p>
- <h2>By hour</h2><div id="hourly"></div>
-</section>
-<section id="insights" hidden>
- <div class="grid" id="facts"></div>
- <h2>Last 14 days</h2><div id="days"></div>
- <h2>Cadence mix (steps per minute)</h2><div id="cad"></div>
- <h2>When you walk (7 days × 24 hours)</h2><div id="heat"></div>
- <h2>Average by weekday</h2><div id="week"></div>
-</section>
-<section id="record" hidden>
- <select id="type"><option>Run</option><option>Walk</option><option>Hike</option><option>Ride</option></select>
- <div id="map"></div><div class="grid" id="live"></div>
- <button id="go">Start activity</button> <button id="lap" hidden>Lap</button> <button id="stop" hidden>Finish</button>
- <p id="gps"></p><div id="splits"></div>
-</section>
-<section id="history" hidden><h2>Personal records</h2><div class="grid" id="prs"></div><h2>Activities</h2><div id="list"></div></section>
-<section id="settings" hidden>
- <label>Height (cm)<input id="height" type="number"></label><label>Weight (kg)<input id="weight" type="number"></label>
- <label>Daily step goal<input id="goal" type="number"></label>
- <label>Sensitivity (lower counts more)<input id="sens" type="range" min="0.6" max="2.5" step="0.1"></label>
-</section>
-</main>
-<nav><button data-t="today">Today</button><button data-t="insights">Insights</button><button data-t="record">Record</button><button data-t="history">History</button><button data-t="settings">Settings</button></nav>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
-<script src="steps.js"></script><script src="app.js"></script></body></html>
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#f5f7f4">
+  <meta name="description" content="A calm, personal space for tracking your movement.">
+  <title>Stride — Move at your pace</title>
+  <link rel="preconnect" href="https://cdnjs.cloudflare.com">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <main class="app-shell">
+    <header class="topbar">
+      <a class="brand" href="#today" aria-label="Stride home"><span class="brand-mark" aria-hidden="true">↗</span><span>stride<span class="brand-period">.</span></span></a>
+      <span class="date-label" id="dateLabel">YOUR DAILY MOVEMENT</span>
+    </header>
+
+    <section id="today" class="page-section">
+      <div class="section-heading"><div><p class="eyebrow">YOUR DAY, IN MOTION</p><h1>Today</h1></div><span class="today-badge"><span class="live-dot"></span> TODAY</span></div>
+      <article class="hero-card">
+        <div class="hero-top"><span class="hero-label">DAILY STEPS</span><span class="hero-icon" aria-hidden="true">↗</span></div>
+        <div class="step-number" id="steps">0</div>
+        <p class="goal-copy" id="goalText">of 8,000 steps</p>
+        <div class="goal-track"><progress id="bar" max="1" value="0" aria-label="Daily step goal progress"></progress></div>
+        <div class="goal-foot"><span>You're building a good rhythm.</span><span class="goal-percent" id="goalPercent">0%</span></div>
+      </article>
+      <div class="section-heading compact-heading"><div><p class="eyebrow">THE LITTLE THINGS ADD UP</p><h2>Your movement</h2></div></div>
+      <div class="grid stat-grid" id="stats"></div>
+      <article class="panel activity-prompt"><div class="prompt-icon" aria-hidden="true">◉</div><div class="prompt-copy"><h3>Ready to head out?</h3><p>Track a walk, run, hike or ride.</p></div><button class="button button-dark" data-open="record">Record <span aria-hidden="true">→</span></button></article>
+      <article class="panel chart-panel"><div class="panel-heading"><div><p class="eyebrow">YOUR DAY AT A GLANCE</p><h2>Steps by hour</h2></div><span class="chart-unit">STEPS</span></div><div id="hourly" class="chart"></div><div class="chart-axis"><span>12 AM</span><span>6 AM</span><span>12 PM</span><span>6 PM</span><span>12 AM</span></div></article>
+      <div class="sensor-note"><span class="sensor-icon" aria-hidden="true">⌁</span><p id="status">Keep this page open and the screen on.</p><button id="enable" class="button button-primary">Start counting <span aria-hidden="true">→</span></button></div>
+    </section>
+
+    <section id="insights" class="page-section" hidden>
+      <div class="section-heading"><div><p class="eyebrow">SMALL STEPS, BIG PICTURE</p><h1>Your insights</h1></div></div>
+      <div class="grid stat-grid insight-facts" id="facts"></div>
+      <article class="panel chart-panel"><div class="panel-heading"><div><p class="eyebrow">TWO WEEKS OF YOU</p><h2>Daily steps</h2></div><span class="chart-unit">LAST 14 DAYS</span></div><div id="days" class="chart"></div></article>
+      <article class="panel chart-panel"><div class="panel-heading"><div><p class="eyebrow">FIND YOUR FLOW</p><h2>Cadence mix</h2></div><span class="chart-unit">STEPS / MIN</span></div><div id="cad" class="chart"></div></article>
+      <article class="panel chart-panel"><div class="panel-heading"><div><p class="eyebrow">YOUR WEEK IN MOTION</p><h2>When you walk</h2></div><span class="chart-unit">7 DAYS × 24 HOURS</span></div><div id="heat" class="chart heat-chart"></div></article>
+      <article class="panel chart-panel"><div class="panel-heading"><div><p class="eyebrow">A WEEKLY RHYTHM</p><h2>Average by weekday</h2></div></div><div id="week" class="chart"></div></article>
+    </section>
+
+    <section id="record" class="page-section" hidden>
+      <div class="section-heading"><div><p class="eyebrow">GET OUT THERE</p><h1>Record</h1></div><span class="record-mark" aria-hidden="true">⌖</span></div>
+      <article class="panel record-panel"><label class="field-label" for="type">ACTIVITY</label><select id="type"><option>Run</option><option>Walk</option><option>Hike</option><option>Ride</option></select><div id="map" aria-label="Activity route map"></div><div class="grid live-grid" id="live"></div><div class="record-actions"><button id="go" class="button button-primary">Start activity <span aria-hidden="true">→</span></button><button id="lap" class="button button-secondary" hidden>Lap</button><button id="stop" class="button button-danger" hidden>Finish</button></div><p id="gps" class="gps-status"></p></article>
+      <div id="splits" class="splits-list"></div>
+    </section>
+
+    <section id="history" class="page-section" hidden>
+      <div class="section-heading"><div><p class="eyebrow">EVERY MILE HAS A STORY</p><h1>Your history</h1></div></div>
+      <p class="subheading">Personal bests</p><div class="grid stat-grid" id="prs"></div>
+      <div class="list-heading"><div><p class="eyebrow">LOOK HOW FAR YOU'VE COME</p><h2>Activities</h2></div></div><div id="list" class="activity-list"></div>
+    </section>
+
+    <section id="settings" class="page-section" hidden>
+      <div class="section-heading"><div><p class="eyebrow">MAKE STRIDE YOURS</p><h1>Settings</h1></div></div>
+      <article class="panel settings-panel"><div class="settings-intro"><span class="settings-icon" aria-hidden="true">⚙</span><div><h2>Your details</h2><p>Used to personalize your movement stats.</p></div></div><label for="height">Height <span class="input-wrap"><input id="height" type="number" inputmode="decimal"><span>cm</span></span></label><label for="weight">Weight <span class="input-wrap"><input id="weight" type="number" inputmode="decimal"><span>kg</span></span></label></article>
+      <article class="panel settings-panel"><div class="settings-intro"><span class="settings-icon goal-settings-icon" aria-hidden="true">◎</span><div><h2>Your daily goal</h2><p>A gentle target, set by you.</p></div></div><label for="goal">Daily step goal <span class="input-wrap"><input id="goal" type="number" inputmode="numeric"><span>steps</span></span></label></article>
+      <article class="panel settings-panel"><div class="settings-intro"><span class="settings-icon" aria-hidden="true">⌁</span><div><h2>Step sensitivity</h2><p>Lower sensitivity counts more steps.</p></div></div><label class="range-label" for="sens">Sensitivity <input id="sens" type="range" min="0.6" max="2.5" step="0.1"></label></article>
+      <p class="privacy-note">Your movement stays on this device.</p>
+    </section>
+  </main>
+
+  <nav class="bottom-nav" aria-label="Main navigation"><button class="nav-item on" data-t="today" aria-label="Today"><span class="nav-icon" aria-hidden="true">⌂</span><span>Today</span></button><button class="nav-item" data-t="insights" aria-label="Insights"><span class="nav-icon" aria-hidden="true">◷</span><span>Insights</span></button><button class="nav-item nav-record" data-t="record" aria-label="Record"><span class="record-nav-icon" aria-hidden="true">+</span><span>Record</span></button><button class="nav-item" data-t="history" aria-label="History"><span class="nav-icon" aria-hidden="true">▤</span><span>History</span></button><button class="nav-item" data-t="settings" aria-label="Settings"><span class="nav-icon" aria-hidden="true">⚙</span><span>Settings</span></button></nav>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+  <script src="steps.js"></script><script src="app.js"></script>
+</body>
+</html>

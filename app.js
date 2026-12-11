@@ -25,6 +25,7 @@ function onSteps(n, gap) {
 function render() {
   const d = day();
   $('steps').textContent = d.steps; $('bar').value = d.steps / cfg.goal;
+  $('goalPercent').textContent = Math.min(100, Math.round(d.steps / cfg.goal * 100)) + '%';
   $('goalText').textContent = `of ${cfg.goal} steps`;
   cards('stats', [[(d.dist / 1000).toFixed(2) + ' km', 'Distance'], [Math.round(d.dist / 1000 * cfg.weight * .75), 'Walking kcal'], [fmt(d.active), 'Active time'], [fmt(d.brisk), 'Brisk (100+ spm)']]);
   bars('hourly', d.hours, d.hours.map((_, i) => i % 6 ? '' : i));
@@ -114,12 +115,22 @@ window.gpx = i => { const a = acts[i], x = `<?xml version="1.0"?><gpx version="1
   const l = document.createElement('a'); l.href = URL.createObjectURL(new Blob([x])); l.download = `activity-${a.date}.gpx`; l.click() };
 window.del = i => { if (confirm('Delete this activity?')) { acts.splice(i, 1); save(); history() } };
 
-document.querySelector('nav').onclick = e => {
-  const t = e.target.dataset.t; if (!t) return;
+function showSection(t) {
+  if (!$(t)) return;
   document.querySelectorAll('section').forEach(s => s.hidden = s.id !== t);
-  document.querySelectorAll('nav button').forEach(b => b.className = b === e.target ? 'on' : '');
+  document.querySelectorAll('.nav-item').forEach(b => { b.classList.toggle('on', b.dataset.t === t); b.setAttribute('aria-current', b.dataset.t === t ? 'page' : 'false') });
   if (t === 'record') initMap(); if (t === 'history') history(); render();
+  window.scrollTo({ top: 0, behavior: 'smooth' });
+}
+document.querySelector('nav').onclick = e => {
+  const button = e.target.closest('[data-t]'); if (!button) return;
+  showSection(button.dataset.t);
 };
+document.querySelector('.brand').onclick = e => { e.preventDefault(); showSection('today') };
+document.querySelectorAll('[data-open]').forEach(button => button.onclick = () => showSection(button.dataset.open));
 for (const k in cfg) { $(k).value = cfg[k]; $(k).onchange = e => { cfg[k] = +e.target.value || cfg[k]; save(); render() } }
-document.querySelector('nav button').className = 'on';
+document.querySelector('nav button').className = 'nav-item on';
+document.querySelector('nav button').setAttribute('aria-current', 'page');
+const dateLabel = $('dateLabel');
+dateLabel.textContent = new Date().toLocaleDateString('en', { weekday: 'short', month: 'short', day: 'numeric' }).toUpperCase();
 setInterval(render, 1000); setInterval(save, 5000); addEventListener('pagehide', save); render();
