@@ -1,0 +1,34 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>Stride</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<link rel="stylesheet" href="style.css"></head><body>
+<main>
+<section id="today">
+ <h1 id="steps">0</h1><p id="goalText"></p><progress id="bar" max="1" value="0"></progress>
+ <div class="grid" id="stats"></div>
+ <button id="enable">Start counting</button><p id="status">Keep this page open and the screen on.</p>
+ <h2>By hour</h2><div id="hourly"></div>
+</section>
+<section id="insights" hidden>
+ <div class="grid" id="facts"></div>
+ <h2>Last 14 days</h2><div id="days"></div>
+ <h2>Cadence mix (steps per minute)</h2><div id="cad"></div>
+ <h2>When you walk (7 days × 24 hours)</h2><div id="heat"></div>
+ <h2>Average by weekday</h2><div id="week"></div>
+</section>
+<section id="record" hidden>
+ <select id="type"><option>Run</option><option>Walk</option><option>Hike</option><option>Ride</option></select>
+ <div id="map"></div><div class="grid" id="live"></div>
+ <button id="go">Start activity</button> <button id="lap" hidden>Lap</button> <button id="stop" hidden>Finish</button>
+ <p id="gps"></p><div id="splits"></div>
+</section>
+<section id="history" hidden><h2>Personal records</h2><div class="grid" id="prs"></div><h2>Activities</h2><div id="list"></div></section>
+<section id="settings" hidden>
+ <label>Height (cm)<input id="height" type="number"></label><label>Weight (kg)<input id="weight" type="number"></label>
+ <label>Daily step goal<input id="goal" type="number"></label>
+ <label>Sensitivity (lower counts more)<input id="sens" type="range" min="0.6" max="2.5" step="0.1"></label>
+</section>
+</main>
+<nav><button data-t="today">Today</button><button data-t="insights">Insights</button><button data-t="record">Record</button><button data-t="history">History</button><button data-t="settings">Settings</button></nav>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script src="steps.js"></script><script src="app.js"></script></body></html>
